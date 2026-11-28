@@ -21,16 +21,30 @@ dependencies = [
   "django-redis==5.4.0",
   "psycopg[binary]==3.2.3",
   "celery==5.4.0",
+  # celery 5.4.0 only requires kombu<6.0, so a fresh install resolves kombu
+  # 5.7.x, whose redis extra demands redis-py>=6.4.0 and crashes the worker
+  # against the redis 5.2.1 pinned above ("VersionMismatch: Redis transport
+  # requires redis-py versions 6.1.0 or later"). Pin the kombu release that
+  # ships with celery 5.4 and accepts redis>=4.5.2.
+  "kombu==5.4.2",
   "whitenoise==6.8.2",
-  "httpx==0.27.2",
-  "litellm==1.55.9",
+  # litellm 1.111.x requires httpx>=0.28; respx 0.21.1 accepts httpx>=0.21
+  # and the app only uses httpx.get plus respx mocks.
+  "httpx==0.28.1",
+  # 1.55.9 (Nov 2024) predates Gemini 3 thought signatures: round 2 of the
+  # tool loop fails with 400 "Function call is missing a thought_signature".
+  # >=1.80.5 extracts and re-injects them automatically (embedded in the tool
+  # call id, which the agent loop echoes back verbatim).
+  "litellm==1.111.0",
 ]
 
 [project.optional-dependencies]
 dev = [
   "pytest==8.3.3",
   "pytest-django==4.9.0",
-  "respx==0.21.1",
+  # respx 0.21.x fails to intercept httpx 0.28 (AllMockedAssertionError on
+  # every mocked request); 0.23.x supports httpx>=0.25.
+  "respx==0.23.1",
   "freezegun==1.5.1",
   "ruff==0.7.4",
   "mypy==1.13.0",

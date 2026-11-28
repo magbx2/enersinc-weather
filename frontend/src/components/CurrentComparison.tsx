@@ -12,7 +12,12 @@ export interface CurrentComparisonProps {
 
 function freshnessTag(city: CitySnapshot) {
   if (city.freshness === "unavailable") return <Tag color="default">No disponible</Tag>;
-  if (city.freshness === "stale") return <Tag color="orange">Desactualizado</Tag>;
+  if (city.freshness === "stale") {
+    // A provider failure is an outage; plain age staleness is just the gap
+    // between job cycles and resolves itself on the next refresh.
+    if (city.reason) return <Tag color="orange">Sin señal en vivo</Tag>;
+    return <Tag color="blue">Reportado {formatAge(city.age_seconds)}</Tag>;
+  }
   return city.source === "live" ? <Tag color="green">En vivo</Tag> : <Tag color="blue">Actual</Tag>;
 }
 
@@ -50,8 +55,14 @@ function CityPanel({ city }: { city: CitySnapshot }) {
             </Col>
           </Row>
           <Typography.Paragraph style={{ marginTop: 16, marginBottom: 0 }}>
-            Medido {formatTimestamp(city.observed_at)} ({formatAge(city.age_seconds)})
+            Medido por la estación {formatTimestamp(city.observed_at)} (
+            {formatAge(city.age_seconds)})
           </Typography.Paragraph>
+          {city.freshness === "stale" && !city.reason ? (
+            <Typography.Text type="secondary">
+              Cada estación reporta nuevas mediciones cada 10 minutos aproximadamente.
+            </Typography.Text>
+          ) : null}
         </>
       ) : (
         <Alert
@@ -101,17 +112,22 @@ export function CurrentComparison({ data, isLoading, error, onRetry }: CurrentCo
   }
 
   const [first, second] = data.cities;
-  const stale = data.cities.some((city) => city.freshness !== "current");
+  // Only an actual provider failure deserves a warning banner. A reading that
+  // is merely older than the freshness window will be replaced by the next
+  // automatic refresh, so alarming copy there reads as "never updates".
+  const failed = data.cities.filter(
+    (city) => city.current !== null && city.freshness === "stale" && city.reason,
+  );
 
   return (
     <section aria-label="Comparación actual">
-      {stale ? (
+      {failed.length > 0 ? (
         <Alert
           type="warning"
           showIcon
           style={{ marginBottom: 16 }}
-          message="Algunas lecturas no están actualizadas"
-          description="La fuente en vivo no está disponible, por lo que se muestran observaciones almacenadas marcadas como desactualizadas."
+          message={`Sin señal en vivo de ${failed.map((city) => city.city).join(", ")}`}
+          description="El proveedor en vivo no está disponible ahora. Se muestran las últimas observaciones almacenadas y la actualización automática sigue reintentando cada minuto."
         />
       ) : null}
       <Row gutter={[16, 16]}>

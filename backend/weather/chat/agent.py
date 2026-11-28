@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -41,6 +42,21 @@ class LlmError(Exception):
 
 class LlmNotConfigured(LlmError):
     code = "llm_not_configured"
+
+
+# Provider exception class names worth one retry before failing the turn:
+# 429 rate limits, network blips and slow responses. Matched by name because
+# litellm is imported lazily and each backend exposes its own exception tree.
+TRANSIENT_ERROR_NAMES = frozenset(
+    {
+        "RateLimitError",
+        "APIConnectionError",
+        "Timeout",
+        "APITimeoutError",
+        "ServiceUnavailableError",
+        "InternalServerError",
+    }
+)
 
 
 @dataclass(slots=True)
@@ -94,6 +110,23 @@ def _message_from_response(response: Any) -> tuple[str, list[ToolCall]]:
     return str(content), calls
 
 
+def _request_temperature() -> float | None:
+    """Sampling temperature for the request, or None to use the provider default.
+
+    Gemini 3 models require temperature = 1.0: lower values cause infinite
+    loops, degraded reasoning and failures on complex tasks (LiteLLM warns
+    on every request). For those models the parameter is omitted so the
+    provider default (1.0) applies; other models use LLM_TEMPERATURE.
+    """
+    model = str(getattr(settings, "LLM_MODEL", "") or "")
+    if "gemini-3" in model.lower():
+        return None
+    try:
+        return float(getattr(settings, "LLM_TEMPERATURE", 0.0))
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def _load_litellm() -> Any:
     """Import LiteLLM lazily so module import never needs provider credentials."""
     import litellm
@@ -101,27 +134,58 @@ def _load_litellm() -> Any:
     return litellm
 
 
-def _completion(messages: list[dict[str, Any]]) -> tuple[str, list[ToolCall]]:
-    if not llm_configured():
-        raise LlmNotConfigured("No LLM model or credential is configured.")
+def _is_transient(exc: BaseException) -> bool:
+    return type(exc).__name__ in TRANSIENT_ERROR_NAMES
+
+
+def _completion_with_retry(messages: list[dict[str, Any]]) -> Any:
+    """Call litellm.completion, retrying transient provider failures with
+    exponential backoff. Non-transient errors propagate."""
     try:
         litellm = _load_litellm()
     except ImportError as exc:  # pragma: no cover - the image always installs it
         raise LlmError("The LiteLLM SDK is not installed.") from exc
+    attempts = max(1, int(getattr(settings, "LLM_RETRY_ATTEMPTS", 3)))
+    backoff = max(0.0, float(getattr(settings, "LLM_RETRY_BACKOFF_SECONDS", 1.0)))
 
+    temperature = _request_temperature()
     kwargs: dict[str, Any] = {
         "model": settings.LLM_MODEL,
         "messages": messages,
         "tools": TOOL_DEFINITIONS,
         "tool_choice": "auto",
-        "temperature": 0,
         "timeout": getattr(settings, "LLM_TIMEOUT_SECONDS", 30),
     }
+    if temperature is not None:
+        kwargs["temperature"] = temperature
     if getattr(settings, "LLM_API_KEY", ""):
         kwargs["api_key"] = settings.LLM_API_KEY
     if getattr(settings, "LLM_API_BASE", ""):
         kwargs["api_base"] = settings.LLM_API_BASE
-    response = litellm.completion(**kwargs)
+
+    for attempt in range(attempts):
+        try:
+            return litellm.completion(**kwargs)
+        except Exception as exc:  # noqa: BLE001 - transient provider failures
+            if not _is_transient(exc) or attempt == attempts - 1:
+                raise
+            logger.warning(
+                "Transient LLM failure, retrying",
+                extra={
+                    "event": "llm_retry",
+                    "error_type": type(exc).__name__,
+                    "attempt": attempt + 1,
+                },
+            )
+            time.sleep(backoff * (2**attempt))
+    raise LlmError("LLM completion retries exhausted.")  # pragma: no cover
+
+
+def _completion(messages: list[dict[str, Any]]) -> tuple[str, list[ToolCall]]:
+    if not llm_configured():
+        raise LlmNotConfigured("No LLM model or credential is configured.")
+
+    response = _completion_with_retry(messages)
     return _message_from_response(response)
 
 
