@@ -193,7 +193,8 @@ React ChatPanel ──► POST /chat/messages/ ──► Django
 
 - Máximo `LLM_MAX_TOOL_ROUNDS` rondas (4 por defecto); si se agota, el turno falla con
   `tool_round_limit`.
-- `temperature=0`, timeout por llamada de `LLM_TIMEOUT_SECONDS` (30 s) y sin streaming.
+- `temperature=LLM_TEMPERATURE` (0 por defecto; omitido para modelos Gemini 3, que deben
+  usar el default del proveedor = 1.0), timeout por llamada de `LLM_TIMEOUT_SECONDS` (30 s) y sin streaming.
 - Contexto: mensaje del sistema + las 20 entradas más recientes de la sesión; la respuesta del
   asistente se recorta a 8 000 caracteres antes de persistirse.
 - El prompt de sistema está en inglés (artefacto de repositorio) pero exige responder en español,

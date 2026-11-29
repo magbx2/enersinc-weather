@@ -144,8 +144,14 @@ CURRENT_FRESHNESS_SECONDS = 60
 LLM_MODEL = os.environ.get("LLM_MODEL", "gpt-4o-mini").strip()
 LLM_API_KEY = os.environ.get("LLM_API_KEY", "").strip()
 LLM_API_BASE = os.environ.get("LLM_API_BASE", "").strip()
-LLM_TIMEOUT_SECONDS = float(os.environ.get("LLM_TIMEOUT_SECONDS", "30"))
+LLM_TIMEOUT_SECONDS = float(os.environ.get("LLM_TIMEOUT_SECONDS", "60"))
 LLM_MAX_TOOL_ROUNDS = int(os.environ.get("LLM_MAX_TOOL_ROUNDS", "4"))
+# Thinking models such as Gemini 3 regularly hit provider 429/503 spikes;
+# a patient schedule (5 attempts, ~30 s of backoff) rides them out.
+LLM_RETRY_ATTEMPTS = int(os.environ.get("LLM_RETRY_ATTEMPTS", "5"))
+LLM_RETRY_BACKOFF_SECONDS = float(os.environ.get("LLM_RETRY_BACKOFF_SECONDS", "2.0"))
+# Ignored for Gemini 3 models, which must run at the provider default (1.0).
+LLM_TEMPERATURE = float(os.environ.get("LLM_TEMPERATURE", "0"))
 
 # --- Internationalization and time --------------------------------------------
 

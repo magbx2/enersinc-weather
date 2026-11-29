@@ -93,11 +93,6 @@ export function Dashboard() {
           <ConnectionBadge status={socketStatus} />
         </Space>
 
-        <Typography.Paragraph type="secondary" style={{ marginTop: 8 }}>
-          Todas las horas se muestran en tu zona horaria local. Los valores provienen únicamente de
-          observaciones almacenadas.
-        </Typography.Paragraph>
-
         <Space style={{ width: "100%", flexWrap: "wrap" }} size="middle" align="end">
           <div style={{ minWidth: 240, flex: 1 }}>
             <CitySelector

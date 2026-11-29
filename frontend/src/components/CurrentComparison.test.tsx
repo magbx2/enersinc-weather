@@ -54,7 +54,7 @@ describe("CurrentComparison", () => {
     expect(onRetry).toHaveBeenCalledOnce();
   });
 
-  it("marks stale readings with a banner and per-city tag", () => {
+  it("marks age-only stale readings with an informative tag and no warning banner", () => {
     render(
       <CurrentComparison
         data={{
@@ -64,8 +64,27 @@ describe("CurrentComparison", () => {
       />,
     );
 
-    expect(screen.getByText(/Algunas lecturas no están actualizadas/)).toBeInTheDocument();
-    expect(screen.getByText("Desactualizado")).toBeInTheDocument();
+    expect(screen.getByText(/Reportado hace/)).toBeInTheDocument();
+    expect(screen.queryByText(/Sin señal en vivo de/)).not.toBeInTheDocument();
+  });
+
+  it("warns with a banner only when the provider actually failed", () => {
+    render(
+      <CurrentComparison
+        data={{
+          ...dashboardFixture,
+          cities: [
+            { ...santiago, source: "stale", freshness: "stale", reason: "provider_unavailable" },
+            valparaiso,
+          ],
+        }}
+      />,
+    );
+
+    expect(screen.getByText(/Sin señal en vivo de Santiago/)).toBeInTheDocument();
+    expect(screen.getByText(/sigue reintentando cada minuto/)).toBeInTheDocument();
+    expect(screen.getByText("Sin señal en vivo")).toBeInTheDocument();
+    expect(screen.queryByText(/Última lectura/)).not.toBeInTheDocument();
   });
 
   it("marks a side without a stored observation as unavailable", () => {
