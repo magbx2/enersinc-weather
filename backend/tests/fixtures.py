@@ -77,6 +77,9 @@ def test_settings(settings):
     settings.LLM_MODEL = "gpt-4o-mini"
     settings.LLM_API_KEY = "test-llm-key"
     settings.LLM_API_BASE = ""
+    settings.LLM_RETRY_ATTEMPTS = 3
+    settings.LLM_RETRY_BACKOFF_SECONDS = 0
+    settings.LLM_TEMPERATURE = 0
     cache.clear()
     yield
     cache.clear()

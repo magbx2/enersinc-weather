@@ -149,6 +149,36 @@ def test_missing_credentials_produce_a_safe_failed_status(api_client, settings, 
     assert message["content"] == ""
 
 
+def test_transient_rate_limit_is_retried_before_failing(api_client, fake_llm):
+    class RateLimitError(Exception):
+        pass
+
+    fake = fake_llm([RateLimitError("429 quota exceeded"), llm_text("Respuesta.")])
+
+    response = _post(api_client, uuid.uuid4(), "Hola")
+
+    assert response.status_code == 200
+    message = response.json()["message"]
+    assert message["status"] == "completed"
+    assert message["content"] == "Respuesta."
+    assert len(fake.calls) == 2
+
+
+def test_exhausted_transient_retries_fail_safely(api_client, fake_llm):
+    class APIConnectionError(Exception):
+        pass
+
+    fake_llm([APIConnectionError("boom"), APIConnectionError("boom"),
+             APIConnectionError("boom")])
+
+    response = _post(api_client, uuid.uuid4(), "Hola")
+
+    assert response.status_code == 200
+    message = response.json()["message"]
+    assert message["status"] == "failed"
+    assert message["error_code"] == "llm_unavailable"
+
+
 def test_provider_failure_is_classified_without_leaking_details(api_client, fake_llm):
     fake_llm([RuntimeError("provider said: key sk-leakedsecret123456")])
 
